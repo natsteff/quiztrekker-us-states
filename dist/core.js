@@ -1,7 +1,7 @@
 export const KEY = 'statequest.v1';
 const integer = n => Number.isSafeInteger(n) && n >= 0;
 export function clean(raw) {
-  const result = {seen:[], records:{}, best:0, streak:0, bestStreak:0,mastered:[],masteryFailures:{},gameStats:{},sprintStats:[],sprintMigrated:false,lifetimePoints:0,legacyPoints:0,sprintTotals:{quiz:{points:0,bestScore:0},challenge:{points:0,bestScore:0}}};
+  const result = {seen:[], records:{}, best:0, streak:0, bestStreak:0,mastered:[],masteryFailures:{},gameStats:{},playCounts:{},sprintStats:[],sprintMigrated:false,lifetimePoints:0,legacyPoints:0,sprintTotals:{quiz:{points:0,bestScore:0},challenge:{points:0,bestScore:0}}};
   if (!raw || typeof raw !== 'object') return result;
   result.seen = [...new Set(Array.isArray(raw.seen) ? raw.seen.filter(x=>/^[A-Z]{2}$/.test(x)) : [])];
   for (const key of ['best','streak','bestStreak']) if(integer(raw[key])) result[key]=raw[key];
@@ -13,6 +13,8 @@ export function clean(raw) {
   result.masteryFailures={};for(const [a,n] of Object.entries(raw?.masteryFailures||{}))if(result.mastered.includes(a)&&integer(n))result.masteryFailures[a]=n;
   result.sprintMigrated=raw.sprintMigrated===true;result.gameStats=cleanGameStats(raw.gameStats);result.sprintStats=cleanSprintStats(raw.sprintStats);
   for(const mode of ['quiz','challenge']){const old=result.sprintStats.filter(s=>s.mode===mode),recovered=cleanSprintStats(raw.sprintStats,true).filter(s=>s.mode===mode).reduce((sum,s)=>sum+Math.max(s.bestPoints,(s.history||[]).reduce((n,r)=>n+r.points,0)),0),saved=raw.sprintTotals?.[mode];result.sprintTotals[mode]={points:integer(saved?.points)?saved.points:recovered,bestScore:Math.max(integer(saved?.bestScore)?saved.bestScore:0,...old.map(s=>s.bestPoints))};}
+  if(raw.playCounts===undefined){for(const mode of ['quiz','challenge'])result.playCounts['sprint-'+mode]=result.sprintStats.filter(s=>s.mode===mode).reduce((n,s)=>n+s.runs,0);}
+  else for(const key of PLAY_COUNT_KEYS)if(integer(raw.playCounts?.[key]))result.playCounts[key]=raw.playCounts[key];
   const gamePoints=Object.values(result.gameStats).reduce((n,g)=>n+g.points,0);result.legacyPoints=integer(raw.legacyPoints)?raw.legacyPoints:Math.max(0,result.best-gamePoints);result.lifetimePoints=Math.max(integer(raw.lifetimePoints)?raw.lifetimePoints:0,gamePoints+result.legacyPoints+result.sprintTotals.quiz.points+result.sprintTotals.challenge.points);
   return result;
 }
@@ -50,6 +52,7 @@ export function importProgress(text, states) {
   if((p.sprintStats||[]).some(s=>s.pool.some(a=>!valid.has(a))))throw Error('Save contains unknown Sprint locations.');
   for(const key of ['lifetimePoints','legacyPoints'])if(p[key]!==undefined&&!integer(p[key]))throw Error('Save contains invalid points.');
   if(p.sprintTotals!==undefined&&(!p.sprintTotals||['quiz','challenge'].some(k=>!p.sprintTotals[k]||!integer(p.sprintTotals[k].points)||!integer(p.sprintTotals[k].bestScore))))throw Error('Save contains invalid Sprint totals.');
+  if(p.playCounts!==undefined&&(!p.playCounts||Array.isArray(p.playCounts)||typeof p.playCounts!=='object'||Object.entries(p.playCounts).some(([key,n])=>!PLAY_COUNT_KEYS.includes(key)||!integer(n))))throw Error('Save contains invalid play counts.');
   const restored=clean(p);restored.sprintMigrated=true;return restored;
 }
 
@@ -81,3 +84,6 @@ export function trackSprint(progress,mode,pool,result,date=Date.now()){
  progress.sprintStats=[s,...progress.sprintStats.filter(t=>t!==s)].slice(0,12);return s;
 }
 function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value;}
+
+const PLAY_COUNT_KEYS=[...GAME_KEYS,'sprint-quiz','sprint-challenge'];
+export function trackPlay(progress,key){if(!PLAY_COUNT_KEYS.includes(key))return;progress.playCounts||={};progress.playCounts[key]=(progress.playCounts[key]||0)+1;}

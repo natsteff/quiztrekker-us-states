@@ -49,6 +49,7 @@ node tests/gamepad.test.cjs
 node tests/capitals.test.cjs
 node tests/welcome.test.cjs
 node tests/sharing.test.cjs
+node tests/play-menu.test.cjs
 ```
 
 The Python tests cover the 50-state data build and representative geometry. The JavaScript tests cover scoring, streaks, answer normalization, saved practice history and storage failures. JavaScript tests require Node (only tests require it).
@@ -228,3 +229,9 @@ A on a focused dropdown now opens a controller-friendly chooser: D-pad or left s
 ## About and sharing
 
 Select the top-left logo for About, the current version and Share game. Share game is also at the bottom of Settings. Supported browsers open native sharing; other browsers show the public game URL with Copy link and selectable text. Shared links always open the standard game without TV/fullscreen parameters. Version, update status and manual update controls are outside collapsible sections at the bottom of Settings, after Sources/Credits. Controller instructions are consolidated under Controller controls.
+
+## Play menu and favorites
+
+Play opens a list of games with a favorite star beside each entry. Empty stars add immediately. Filled stars open a removal confirmation with Keep favorite selected by default; Cancel keeps the favorite. Favorites stay on this browser. Controller X toggles the highlighted entry’s favorite; A opens the game. Capital Cities retains its three-mode chooser. Choose game or controller View returns to the list.
+
+My Progress shows Times played for each game, including separate Capital Cities and Sprint modes. An untimed attempt counts on its first submitted answer, then further questions in that attempt do not add plays. Selecting a game or Capital Cities mode starts a new attempt. Sprint counts when Start is pressed, including restarted or abandoned runs; pause/resume does not add a play. Counts are included in progress backups. Saved completed Sprint runs supply an initial count; earlier untimed plays cannot be reconstructed and begin at zero.

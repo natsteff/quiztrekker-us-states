@@ -1,3 +1,4 @@
+import {createPlayMenu} from './play-menu.js';
 import {startSharing} from './sharing.js';
 import {capitalLocations,makeCapitalQuestion} from './capitals.js';
 import {kioskRequested} from './kiosk.js';
@@ -20,7 +21,7 @@ import {escapeHtml as esc,formatStatehood} from './facts-core.js';
 import {GAME_NAMES,makeQuestion,makeTimeline,timelineCorrect,sameAnswers} from './games.js';
 import {createDecks} from './decks.js';
 import {startUpdates} from './update-client.js';
-import {load,save,matches,record,exportProgress,importProgress,trackGame,trackSprint,trackSprintAnswer,sprintStatsFor} from './core.js';
+import {trackPlay,load,save,matches,record,exportProgress,importProgress,trackGame,trackSprint,trackSprintAnswer,sprintStatsFor} from './core.js';
 document.addEventListener('keydown',e=>{if(['Tab','Enter',' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))document.body.classList.add('keyboard-focus');});
 document.addEventListener('pointerdown',()=>document.body.classList.remove('keyboard-focus'));
 const $ = id=>document.getElementById(id);
@@ -41,7 +42,22 @@ let learnDefault='shape';try{learnDefault=storage.getItem('statequest.learnDefau
 let learnView=learnDefault,optionsReturn='game';
 let mode='learn', index=0, flipped=false, answerMode='choice', current, answered=false, gameRunScore=0,gameRunKey='', choices=[], relativeScale=false, suppressFlipUntil=0, gameType='shape', mini, neighborMode='one', selectedAnswers=new Set(), timelineOrder=[], questionPosition;
 let capitalMode;try{capitalMode=storage.getItem('statequest.capitalMode');}catch{}if(!['forward','reverse','typed'].includes(capitalMode))capitalMode='forward';
-let capitalChoosing=true;
+let capitalChoosing=true,playChoosing=false,countedRun=false;
+const playMenu=createPlayMenu({storage,document,onChoose:key=>{
+ stopSprint();playChoosing=false;countedRun=false;gameRunScore=0;gameRunKey='';current=undefined;
+ const [type,variant]=key.split('-');gameType=type;
+ if(type==='capitals')capitalChoosing=true;
+ if(type==='shape')answerMode=variant;
+ if(type==='neighbors')neighborMode=variant;
+ question();
+}});
+function showPlayMenu(){
+ if(sprint&&!sprint.snapshot().paused)sprint.pause();
+ playChoosing=true;questMap?.destroy();questMap=null;delete document.body.dataset.game;
+ $('modeLabel').textContent='PLAY';$('counter').textContent=`${progress.lifetimePoints.toLocaleString()} POINTS`;
+ $('game').innerHTML=playMenu.render();playMenu.bind();$('game').scrollTop=0;
+ document.querySelector('[data-play-game]')?.focus({preventScroll:true});
+}
 const capitalGameKey=()=>capitalMode==='forward'?'capitals':`capitals-${capitalMode}`;
 let capitalDeck,capitalDeckKey,questMap,sprint,sprintTimer,sprintChoices=[],sprintTarget=null,sprintReview=[],sprintMode='quiz',sprintPool=[],sprintSaved=false;
 let decks=createDecks(states,storage,Math.random,deckStorageKey(states));
@@ -80,6 +96,7 @@ function learn(){
 function navigate(delta){index=(index+delta+states.length)%states.length;flipped=false;learn();}
 function shuffle(items){const a=[...items];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function question(){
+ if(playChoosing){showPlayMenu();return;}
  if(gameType==='capitals'&&capitalChoosing){capitalChooser();return;}
  const key=gameType==='shape'?`shape-${answerMode}`:gameType==='neighbors'?`neighbors-${neighborMode}`:gameType==='capitals'?capitalGameKey():gameType;if(gameRunKey!==key){gameRunScore=0;gameRunKey=key;}
  if(gameType==='sprint'){startSprint();return;}
@@ -97,6 +114,7 @@ function question(){
  challenge();$('game').scrollTop=0;
 }
 function challenge(){
+ if(playChoosing){showPlayMenu();return;}
  if(gameType==='capitals'&&capitalChoosing){capitalChooser();return;}
  if(gameType==='sprint'){if(!sprint)startSprint();else renderSprint();return;}
  questMap?.destroy();questMap=null;
@@ -125,14 +143,10 @@ function challenge(){
 function capitalChooser(){
  stopSprint();questMap?.destroy();questMap=null;document.body.dataset.game='capitals';$('modeLabel').textContent='CAPITAL CITIES';$('counter').textContent=`${progress.lifetimePoints.toLocaleString()} POINTS`;
  $('game').innerHTML=`<div class="challenge-head game-controls">${gameSelector()}</div><section class="capital-chooser sprint-panel"><h2>Choose your Capital Cities mode</h2>${[['forward','Name the Capital','See a location and choose its capital.'],['reverse','Name the State','See a capital and choose its location.'],['typed','Type the Postal Code','See a capital and type its two-letter code. Keyboard required.']].map(([key,label,description])=>`<button class="secondary capital-mode" data-capital-mode="${key}" aria-pressed="${capitalMode===key}"><b>${label}</b><small>${description}</small>${capitalMode===key?'<small>Last played</small>':''}</button>`).join('')}</section>`;
- bindGameSelector();document.querySelectorAll('[data-capital-mode]').forEach(b=>b.onclick=()=>{capitalMode=b.dataset.capitalMode;capitalChoosing=false;try{storage.setItem('statequest.capitalMode',capitalMode);}catch{}question();});
+ bindGameSelector();document.querySelectorAll('[data-capital-mode]').forEach(b=>b.onclick=()=>{capitalMode=b.dataset.capitalMode;capitalChoosing=false;countedRun=false;gameRunScore=0;gameRunKey='';try{storage.setItem('statequest.capitalMode',capitalMode);}catch{}question();});
 }
-function gameSelector(){
- const entries=[['shape-choice','Shape Spotter'],['shape-typed','Postal Pro'],['sprint','State Sprint'],['mapquest','Map Quest'],['capitals','Capital Cities'],['population',GAME_NAMES.population],['area',GAME_NAMES.area],['timeline',GAME_NAMES.timeline],['neighbors-one','One of my Neighbors'],['neighbors-all','All my Neighbors']];
- const selected=gameType==='shape'?`shape-${answerMode}`:gameType==='neighbors'?`neighbors-${neighborMode}`:gameType;
- return `<label>Game <select id="gameSelect" aria-label="Game">${entries.map(([key,label])=>`<option value="${key}" ${key===selected?'selected':''}>${label}</option>`).join('')}</select></label>`;
-}
-function bindGameSelector(){$('gameSelect').onchange=e=>{stopSprint();const [type,variant]=e.target.value.split('-');gameType=type;if(type==='capitals')capitalChoosing=true;if(type==='shape')answerMode=variant;if(type==='neighbors')neighborMode=variant;question();};}
+function gameSelector(){return '<button id="chooseGame" class="secondary">Choose game</button>';}
+function bindGameSelector(){$('chooseGame').onclick=showPlayMenu;}
 function stopSprint(){clearInterval(sprintTimer);sprintTimer=undefined;sprint=undefined;sprintChoices=[];sprintTarget=null;sprintReview=[];}
 function startSprint(variant='quiz'){
  stopSprint();sprintMode=variant;sprintPool=variant==='challenge'?[...baseStates]:[...states];questMap?.destroy();questMap=null;
@@ -158,9 +172,9 @@ function renderSprint(){
  content=`<div class="sprint-status"><strong id="sprintClock">${Math.ceil(state.remaining/1000)}s</strong><span>${state.correct} correct · ${state.attempted} answered</span><button id="pauseSprint" class="secondary">Pause</button></div><div class="sprint-feedback ${result?(result.correct?'sprint-correct':'sprint-wrong'):''}" role="status">${result?`${result.correct?'★ Correct!':'Answer:'} ${esc(current.name)} · ${result.earned} points${result.correct?` (100 + ${result.earned-100} streak bonus)`:''}`:''}</div><h2 class="game-question">Which ${challengeMode||sprintPool.length===50?'state':'location'} is this?</h2><div class="card sprint-card">${gameShape(current)}${current.shape_note?'<small>Insets not to scale or geographic position</small>':''}</div><div class="answers"><div class="choices">${sprintChoices.map(s=>`<button data-sprint-answer="${s.abbr}" ${result?'disabled':''} class="${result?(s.abbr===result.target?'correct':s.abbr===result.choice?'wrong':''):''}">${esc(s.name)}</button>`).join('')}</div></div>`;
  }
  $('game').innerHTML=header+content;bindGameSelector();syncSprint(state);if(state.result||state.phase==='finished')$('game').scrollTop=0;
- if($('startSprint'))$('startSprint').onclick=()=>{sprintSaved=false;sprintTarget=null;sprint.start();};
- if($('startQuiz'))$('startQuiz').onclick=()=>{startSprint('quiz');sprint.start();};
- if($('startChallenge'))$('startChallenge').onclick=()=>{startSprint('challenge');sprint.start();};
+ if($('startSprint'))$('startSprint').onclick=()=>{sprintSaved=false;sprintTarget=null;trackPlay(progress,'sprint-'+sprintMode);persist();sprint.start();};
+ if($('startQuiz'))$('startQuiz').onclick=()=>{startSprint('quiz');trackPlay(progress,'sprint-quiz');persist();sprint.start();};
+ if($('startChallenge'))$('startChallenge').onclick=()=>{startSprint('challenge');trackPlay(progress,'sprint-challenge');persist();sprint.start();};
  if($('chooseSprint'))$('chooseSprint').onclick=()=>startSprint();
  if($('pauseSprint'))$('pauseSprint').onclick=()=>{sprint.pause();};
  if($('resumeSprint'))$('resumeSprint').onclick=()=>{if(document.hidden||document.querySelector('dialog[open]'))return;sprint.resume();};
@@ -181,6 +195,7 @@ function submit(value){
 }
 function finishAnswer(correct,correctAnswers,explanation,value){
  if(answered)return;answered=true;
+ if(!countedRun){trackPlay(progress,gameRunKey);countedRun=true;}
  document.querySelector('.play').classList.toggle('celebrate',correct);const points=record(progress,current,correct,gameRunScore,gameType==='shape'||gameType==='capitals');gameRunScore+=points;trackGame(progress,gameType==='shape'?`shape-${answerMode}`:gameType==='neighbors'?`neighbors-${neighborMode}`:gameType==='capitals'?capitalGameKey():gameType,correct,points,Date.now(),gameType==='timeline'?mini.options.map(a=>facts[a].name).join(', '):['population','area'].includes(gameType)?mini.pair.map(a=>facts[a].name).join(' vs '):current.name,gameRunScore);
  if(gameType==='capitals')capitalDeck.complete('shape',current.abbr);
  if(gameType==='shape'||gameType==='neighbors')decks.complete(gameType,current.abbr);
@@ -219,10 +234,10 @@ function finishAnswer(correct,correctAnswers,explanation,value){
  const reveal=document.createElement('section');reveal.className='game-results';reveal.setAttribute('aria-label','Answer result');reveal.append($('nextQuestion'),feedback);document.querySelector('.game-controls').after(reveal);
  $('nextQuestion').focus({preventScroll:true});$('game').scrollTop=0;document.querySelector('.play').scrollIntoView({block:'start'});
 }
-function setMode(next){if(next==='learn'&&sprint&&!sprint.snapshot().paused)sprint.pause();$('settingsButton').setAttribute('aria-pressed','false');mode=next;if(mode==='learn')delete document.body.dataset.game;document.body.dataset.view='game';document.body.dataset.mode=mode;$('progressTab').setAttribute('aria-pressed','false');$('learnTab').setAttribute('aria-pressed',mode==='learn');$('challengeTab').setAttribute('aria-pressed',mode==='challenge');if(mode==='learn')learn();else if(gameType==='sprint'&&sprint)renderSprint();else if(!current)question();else if(answered)question();else challenge();}
+function setMode(next){if(next==='learn'&&sprint&&!sprint.snapshot().paused)sprint.pause();$('settingsButton').setAttribute('aria-pressed','false');mode=next;if(mode==='learn')delete document.body.dataset.game;document.body.dataset.view='game';document.body.dataset.mode=mode;$('progressTab').setAttribute('aria-pressed','false');$('learnTab').setAttribute('aria-pressed',mode==='learn');$('challengeTab').setAttribute('aria-pressed',mode==='challenge');if(mode==='learn')learn();else if(playChoosing)showPlayMenu();else if(gameType==='sprint'&&sprint)renderSprint();else if(!current)question();else if(answered)question();else challenge();}
 $('scaleToggle').onchange=e=>{relativeScale=e.target.checked;if(gameType==='sprint'&&mode==='challenge'){if(sprint)renderSprint();return;}if(mode==='learn')learn();else if(!answered)challenge();else{document.querySelectorAll('.card .shape').forEach((svg,i)=>{const s=gameType==='shape'||gameType==='neighbors'||gameType==='capitals'?current:states.find(s=>s.abbr===mini.pair[i]);(svg.closest('.game-shape-layout')||svg).outerHTML=gameShape(s);});}};
 function switchMode(next){setMode(next);if(matchMedia('(max-width:760px)').matches)document.querySelector('.play').scrollIntoView({block:'start'});}
-$('learnTab').onclick=()=>switchMode('learn');$('challengeTab').onclick=()=>switchMode('challenge');document.addEventListener('keydown',e=>{if(mode==='learn' && !['INPUT','SELECT','BUTTON'].includes(document.activeElement.tagName)){if(e.key==='ArrowRight')navigate(1);if(e.key==='ArrowLeft')navigate(-1);}});persist();setMode('learn');
+$('learnTab').onclick=()=>switchMode('learn');$('challengeTab').onclick=()=>{playChoosing=true;switchMode('challenge');};document.addEventListener('keydown',e=>{if(mode==='learn' && !['INPUT','SELECT','BUTTON'].includes(document.activeElement.tagName)){if(e.key==='ArrowRight')navigate(1);if(e.key==='ArrowLeft')navigate(-1);}});persist();setMode('learn');
 
 $('exportSave').onclick=()=>{
  const url=URL.createObjectURL(new Blob([exportProgress(progress)],{type:'application/json'}));
@@ -240,7 +255,7 @@ $('cancelImport').onclick=()=>{pendingImport=undefined;$('importDialog').close()
 $('importDialog').addEventListener('cancel',()=>{pendingImport=undefined;});
 $('confirmImport').onclick=()=>{
  if(!pendingImport)return;
- stopSprint();Object.assign(progress,pendingImport);pendingImport=undefined;gameRunScore=0;gameRunKey='';current=undefined;persist();setMode(mode);$('importDialog').close();$('saveStatus').textContent='Progress imported. Your lifetime points and game results have been restored.';
+ stopSprint();countedRun=false;Object.assign(progress,pendingImport);pendingImport=undefined;gameRunScore=0;gameRunKey='';current=undefined;persist();setMode(mode);$('importDialog').close();$('saveStatus').textContent='Progress imported. Your lifetime points and game results have been restored.';
 };
 startUpdates({storage,document,navigator,location});
 

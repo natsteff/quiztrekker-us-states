@@ -66,8 +66,8 @@ export function startGamepad({window,document,navigator}){
   for(const option of select.options){const button=document.createElement('button');button.className='secondary';button.textContent=option.textContent+(option.selected?' · Selected':'')+(gamePicker&&option.value==='shape-typed'?' · Keyboard required':gamePicker&&['mapquest','neighbors-all'].includes(option.value)?' · Adapted controls':'');button.disabled=option.disabled;button.setAttribute('aria-pressed',String(option.selected));button.onclick=()=>{const changed=select.value!==option.value;select.value=option.value;close();if(changed)select.dispatchEvent(new window.Event('change',{bubbles:true}));focus(select.id&&byId(select.id)||select);};popup.append(button);if(option.selected)selectedButton=button;}
   const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.setAttribute('aria-label','Close options chooser');cancel.onclick=close;popup.append(cancel);popup.addEventListener('cancel',event=>{event.preventDefault();close();});(parent||body).append(popup);popup.showModal();focus(visible(selectedButton)?selectedButton:controls(popup)[0]);
  }
- function openPicker(){click('pauseSprint');openSelectPicker(byId('gameSelect'),true);}
- function back(){const d=dialog();if(d){const close=d.querySelector('#closeWelcome,#closeMore,#closeCompare,#cancelImport,#masteryNo,button[aria-label^="Close"]');if(close)close.click();return;}if(body.dataset.view==='options')click('closeOptions');else if(body.dataset.view==='progress')click('progressTab');else if(game())openPicker();}
+ function openPicker(){click('pauseSprint');if(!click('chooseGame')){if(visible(document.querySelector('[data-play-game]')))click('learnTab');else if(byId('gameSelect'))openSelectPicker(byId('gameSelect'),true);else click('challengeTab');}}
+ function back(){const d=dialog();if(d){const close=d.querySelector('#keepFavorite,#closeWelcome,#closeMore,#closeCompare,#cancelImport,#masteryNo,button[aria-label^="Close"]');if(close)close.click();return;}if(body.dataset.view==='options')click('closeOptions');else if(body.dataset.view==='progress')click('progressTab');else if(game())openPicker();}
  function act(action){
   const d=dialog(),items=controls(),active=items.includes(document.activeElement)?document.activeElement:items.includes(lastFocus)?lastFocus:document.activeElement;
   if(action==='scrollUp'||action==='scrollDown'){scrollContent(action==='scrollUp'?-1:1);return;}
@@ -78,6 +78,11 @@ export function startGamepad({window,document,navigator}){
    if(d)return;const tabs=['learnTab','challengeTab','progressTab'],i=body.dataset.view==='progress'?2:body.dataset.mode==='learn'?0:1;click(tabs[(i+(action==='next'?1:2))%3]);return;
   }
   const direct=['activate','faceB','flip','submit'].indexOf(action);
+  if(!d&&game()&&visible(document.querySelector('[data-play-game]'))){
+   if(action==='flip'){const row=active?.closest?.('[data-play-entry]');const star=row?.querySelector('[data-favorite]');if(visible(star))star.click();return;}
+   if(action==='activate'){activate(visible(active)&&active.closest?.('[data-play-entry]')?active:document.querySelector('[data-play-game]'));return;}
+   if(action==='faceB'){click('learnTab');return;}
+  }
   if(d||body.dataset.view!=='game'){
    if(action==='faceB'){back();return;}if(action==='activate'){activate(items.includes(active)?active:items[0]);return;}
   }else if(learn()){
@@ -94,7 +99,7 @@ export function startGamepad({window,document,navigator}){
     const answers=face();if(answers.length){if(!answerLatch&&answers[direct]){answerLatch=true;activate(answers[direct]);}return;}
    }
    if(action==='activate'){
-    const choices=face(),primary=allNeighbors()?choices:controls().filter(e=>e.matches('[data-capital-mode],#startQuiz,#startChallenge,#startSprint,#resumeSprint,[data-map-answer]'));
+    const choices=face(),primary=allNeighbors()?choices:controls().filter(e=>e.matches('[data-play-game],[data-favorite],[data-capital-mode],#startQuiz,#startChallenge,#startSprint,#resumeSprint,[data-map-answer]'));
     activate(primary.includes(active)?active:primary[0]);return;
    }
   }
@@ -103,7 +108,7 @@ export function startGamepad({window,document,navigator}){
    const options=[...active.options].filter(o=>!o.disabled),i=options.indexOf(active.selectedOptions[0]);active.value=options[(i+(direction==='left'?-1:1)+options.length)%options.length]?.value;active.dispatchEvent(new window.Event('change',{bubbles:true}));focus(active.id&&byId(active.id)||active);return;
   }
   let targets=items;if(!allNavigation&&!d&&game()){
-   const primary=items.filter(e=>e.matches('[data-answer],[data-pick],[data-sprint-answer],[data-map-answer],[data-capital-mode],#startQuiz,#startChallenge,#startSprint,#resumeSprint'));if(primary.length)targets=primary;
+   const primary=items.filter(e=>e.matches('[data-play-game],[data-favorite],[data-answer],[data-pick],[data-sprint-answer],[data-map-answer],[data-capital-mode],#startQuiz,#startChallenge,#startSprint,#resumeSprint'));if(primary.length)targets=primary;
   }
   if(d||body.dataset.view!=='game'){
    if(active?.matches('summary')&&['left','right'].includes(direction)){active.parentElement.open=direction==='right';return;}
@@ -114,7 +119,7 @@ export function startGamepad({window,document,navigator}){
  function refresh(){
   const help=byId('controllerHelp');if(!help)return;help.hidden=!(connected||showHelp);if(help.hidden)return;
   const d=dialog(),answers=face(),typed=visible(byId('answerInput')),result=visible(byId('nextQuestion'));
-  let hints=d?'D-pad / Left stick: move · A: select · LT / RT: scroll · B / View: close':body.dataset.view!=='game'?'D-pad / Left stick ↑↓: move · A: toggle / choose · ←→: change option · LT / RT: scroll · View: back':learn()?'LT / RT: previous / next card · X: flip · A: More Facts · Y: shape / map · D-pad ↑↓: scroll facts':result?'RT: next question':typed?'Keyboard required: type the postal code · View: choose game':allNeighbors()?'D-pad: choose option · A: toggle · RT: check answers':body.dataset.game==='timeline'?'A / B / X / Y: add / remove state · LT: undo · RT: check timeline':body.dataset.game==='mapquest'?'Adapted controls: D-pad: choose region · A: preview · RT: submit · Stick: map controls':answers.length?['A','B','X','Y'].slice(0,answers.length).join(' / ')+': answer':visible(byId('resumeSprint'))?'A / RT: resume Sprint':visible(byId('startSprint'))?'A / RT: play again':visible(byId('pauseSprint'))?'Sprint running · answers advance automatically':'D-pad: choose mode · A: start / select';
+  let hints=!d&&game()&&visible(document.querySelector('[data-play-game]'))?'D-pad / Left stick: choose game · A: play · X: toggle favorite':d?'D-pad / Left stick: move · A: select · LT / RT: scroll · B / View: close':body.dataset.view!=='game'?'D-pad / Left stick ↑↓: move · A: toggle / choose · ←→: change option · LT / RT: scroll · View: back':learn()?'LT / RT: previous / next card · X: flip · A: More Facts · Y: shape / map · D-pad ↑↓: scroll facts':result?'RT: next question':typed?'Keyboard required: type the postal code · View: choose game':allNeighbors()?'D-pad: choose option · A: toggle · RT: check answers':body.dataset.game==='timeline'?'A / B / X / Y: add / remove state · LT: undo · RT: check timeline':body.dataset.game==='mapquest'?'Adapted controls: D-pad: choose region · A: preview · RT: submit · Stick: map controls':answers.length?['A','B','X','Y'].slice(0,answers.length).join(' / ')+': answer':visible(byId('resumeSprint'))?'A / RT: resume Sprint':visible(byId('startSprint'))?'A / RT: play again':visible(byId('pauseSprint'))?'Sprint running · answers advance automatically':'D-pad: choose mode · A: start / select';
   if(!connected)hints='Controls preview — no active controller. '+hints;
   hints+=' · Right stick ↑↓: scroll';
   hints+=' · LB / RB: Learn / Play / Progress · Menu: Settings';if(game()&&!d)hints+=' · View: games';
